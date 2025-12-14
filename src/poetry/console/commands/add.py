@@ -86,6 +86,12 @@ class AddCommand(InstallerCommand, InitCommand):
         ),
         option("allow-prereleases", None, "Accept prereleases."),
         option(
+            "exclude-newer",
+            None,
+            "Exclude packages released more recently than this time (e.g., '1 week').",
+            flag=False,
+        ),
+        option(
             "dry-run",
             None,
             "Output the operations but do not execute anything (implicitly enables"

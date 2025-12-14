@@ -75,6 +75,43 @@ def build_config_setting_normalizer(val: str) -> Mapping[str, str | Sequence[str
     return value
 
 
+def validate_exclude_newer(val: str) -> bool:
+    """
+    Validate exclude-newer format.
+    
+    Support formats:
+    - Relative: "1 week", "2 days", "12 hours", "30 minutes"
+    - Absolute: "2024-12-01" (ISO 8601 date)
+    """
+    pattern = r"^(\d+\s+(weeks?|days?|hours?|minutes?))|(\d{4}-\d{2}-\d{2})$"
+    return bool(re.match(pattern, val, re.IGNORECASE))
+
+
+def normalize_exclude_newer(val: str) -> dict[str, int] | None:
+    """
+    Convert exclude-newer string to configuration.
+    
+    Supports relative formats like "1 week", "2 days", etc.
+    """
+    from datetime import timedelta
+    
+    match = re.match(r"^(\d+)\s+(weeks?|days?|hours?|minutes?)$", val, re.IGNORECASE)
+    if match:
+        amount = int(match.group(1))
+        unit = match.group(2).lower()
+        
+        if unit.startswith('week'):
+            return {"type": "timedelta", "weeks": amount}
+        elif unit.startswith('day'):
+            return {"type": "timedelta", "days": amount}
+        elif unit.startswith('hour'):
+            return {"type": "timedelta", "hours": amount}
+        elif unit.startswith('minute'):
+            return {"type": "timedelta", "minutes": amount}
+    
+    return None
+
+
 @dataclasses.dataclass
 class PackageFilterPolicy:
     policy: dataclasses.InitVar[str | list[str] | None]
@@ -179,6 +216,7 @@ class Config:
         "keyring": {
             "enabled": True,
         },
+        "exclude-newer": None,
     }
 
     def __init__(self, use_environment: bool = True) -> None:
@@ -213,6 +251,20 @@ class Config:
         from poetry.utils.helpers import merge_dicts
 
         merge_dicts(self._config, config)
+
+    def set(self, key: str, value: Any) -> None:
+        """Set a configuration value using dot notation."""
+        keys = key.split(".")
+        config = self._config
+        
+        # Navigate to the parent of the final key
+        for k in keys[:-1]:
+            if k not in config:
+                config[k] = {}
+            config = config[k]
+        
+        # Set the final key
+        config[keys[-1]] = value
 
     def all(self) -> dict[str, Any]:
         def _all(config: dict[str, Any], parent_key: str = "") -> dict[str, Any]:

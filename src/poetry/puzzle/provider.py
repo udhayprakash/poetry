@@ -8,6 +8,9 @@ import time
 
 from collections import defaultdict
 from contextlib import contextmanager
+from datetime import datetime
+from datetime import timedelta
+from datetime import timezone
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import ClassVar
@@ -303,6 +306,7 @@ class Provider:
             key=lambda p: (
                 not p.yanked,
                 not p.is_prerelease() and not dependency.allows_prereleases(),
+                not self._is_excluded_by_newer(p, dependency),
                 p.version,
             ),
             reverse=True,
@@ -379,6 +383,88 @@ class Provider:
                     package.add_dependency(extra_dep)
 
         return package
+
+    def _get_exclude_newer_for_dependency(
+        self, dependency: Dependency
+    ) -> timedelta | datetime | None:
+        """
+        Get the exclude-newer threshold for a dependency.
+        
+        Returns the per-package override if set, otherwise falls back
+        to the global configuration.
+        """
+        # First check: per-package override
+        if hasattr(dependency, 'exclude_newer_package') and dependency.exclude_newer_package:
+            return dependency.exclude_newer_package
+        
+        # Second check: global config
+        try:
+            if hasattr(self._package, 'poetry') and hasattr(self._package.poetry, 'config'):
+                return self._package.poetry.config.get("exclude-newer")
+        except (AttributeError, KeyError):
+            pass
+        return None
+
+    def _is_excluded_by_newer(
+        self,
+        package: Package,
+        dependency: Dependency
+    ) -> bool:
+        """
+        Check if a package version should be excluded based on
+        exclude-newer settings.
+        
+        Args:
+            package: The candidate package to evaluate
+            dependency: The dependency being resolved
+            
+        Returns:
+            bool: True if package should be excluded, False otherwise
+        """
+        # Get threshold from dependency or global config
+        threshold = self._get_exclude_newer_for_dependency(dependency)
+        
+        if threshold is None:
+            # No exclusion configured
+            return False
+        
+        # Get package release date
+        release_date = self._get_package_release_date(package)
+        if release_date is None:
+            # Can't exclude without release date
+            return False
+        
+        # Calculate cutoff date
+        if isinstance(threshold, timedelta):
+            cutoff_date = datetime.now(timezone.utc) - threshold
+        else:  # datetime
+            cutoff_date = threshold
+        
+        # Exclude if package is newer than cutoff
+        return release_date > cutoff_date
+
+    def _get_package_release_date(self, package: Package) -> datetime | None:
+        """
+        Get the release/upload date of a package.
+        
+        Searches for date in package metadata from repository.
+        """
+        # Try multiple sources:
+        # 1. package.released_date (if available in poetry-core)
+        if hasattr(package, 'released_date'):
+            return package.released_date
+        
+        # 2. package metadata (from PyPI JSON API, etc.)
+        if hasattr(package, 'metadata') and isinstance(package.metadata, dict):
+            if 'release_date' in package.metadata:
+                return package.metadata['release_date']
+        
+        # 3. package.upload_date (if repository provides it)
+        if hasattr(package, 'upload_date'):
+            return package.upload_date
+        
+        # Fallback: return None (don't exclude without data)
+        return None
 
     def _get_dependencies_with_overrides(
         self, dependencies: list[Dependency], package: Package

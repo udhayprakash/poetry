@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
 
@@ -19,6 +21,7 @@ class VersionSelector:
         target_package_version: str | None = None,
         allow_prereleases: bool | None = None,
         source: str | None = None,
+        exclude_newer: timedelta | str | None = None,
     ) -> Package | None:
         """
         Given a package name and optional version,
@@ -32,6 +35,7 @@ class VersionSelector:
                 "version": target_package_version or "*",
                 "allow-prereleases": allow_prereleases,
                 "source": source,
+                "exclude-newer-package": exclude_newer,
             },
         )
         candidates = self._pool.find_packages(dependency)
